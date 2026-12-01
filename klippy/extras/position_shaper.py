@@ -39,13 +39,21 @@ class MapError(Exception):
 
 
 def load_map(path):
-    """Read and check a map file. Returns (shaper_type, points)."""
+    """Read and check a map file. Returns ({'x': type, 'y': type}, points).
+    Each axis takes shaper_type_x / shaper_type_y, falling back to the
+    single shaper_type of older maps."""
     with open(path) as f:
         doc = json.load(f)
-    shaper_type = doc.get('shaper_type')
+    shaper_types = {}
+    for axis in ('x', 'y'):
+        st = doc.get('shaper_type_' + axis, doc.get('shaper_type'))
+        if not isinstance(st, str):
+            raise MapError(f"map needs 'shaper_type_{axis}' (or "
+                           f"'shaper_type')")
+        shaper_types[axis] = st.lower()
     points = doc.get('points')
-    if not isinstance(shaper_type, str) or not points:
-        raise MapError("map needs 'shaper_type' and a non-empty 'points'")
+    if not points:
+        raise MapError("map needs a non-empty 'points'")
     for i, p in enumerate(points):
         missing = [k for k in REQUIRED_KEYS if k not in p]
         if missing:
@@ -54,7 +62,7 @@ def load_map(path):
             raise MapError(f"point {i} has a non-positive frequency")
         if not (0. < p['zeta_x'] < 1. and 0. < p['zeta_y'] < 1.):
             raise MapError(f"point {i} has damping outside (0, 1)")
-    return shaper_type.lower(), points
+    return shaper_types, points
 
 
 def _cluster(values, tol):
@@ -218,16 +226,16 @@ class PositionShaper:
     # --- loading ---------------------------------------------------------
 
     def _load(self, path, mode, zone_band):
-        shaper_type, points = load_map(path)
+        shaper_types, points = load_map(path)
         x0, dx, nx, y0, dy, ny, ordered = build_grid(points)
         band = zone_band if mode == 'zones' else 0.
         per_axis = {}
         for axis in ('x', 'y'):
-            n, a, t = node_pulses(shaper_type, ordered, axis)
+            n, a, t = node_pulses(shaper_types[axis], ordered, axis)
             per_axis[axis] = (nx, ny, x0, dx, y0, dy, band, band, n, a, t)
         self._send(per_axis)
         self.loaded = {
-            'file': path, 'shaper_type': shaper_type, 'mode': mode,
+            'file': path, 'shaper_types': shaper_types, 'mode': mode,
             'zone_band': band, 'nx': nx, 'ny': ny, 'x0': x0, 'dx': dx,
             'y0': y0, 'dy': dy, 'points': ordered}
 
@@ -278,13 +286,14 @@ class PositionShaper:
         m = self.loaded
         mode = m['mode'] if m['mode'] == 'continuous' else \
             f"zones, {m['zone_band']:.0f} mm band"
-        lines = [f"position_shaper: {m['nx']}x{m['ny']} {m['shaper_type']} "
-                 f"map ({mode}) from {m['file']}",
+        lines = [f"position_shaper: {m['nx']}x{m['ny']} map ({mode}) "
+                 f"from {m['file']}",
                  f"  grid X {m['x0']:.1f} + {m['dx']:.1f}*i, "
                  f"Y {m['y0']:.1f} + {m['dy']:.1f}*j"]
         for axis in ('x', 'y'):
             f = [p['freq_' + axis] for p in m['points']]
-            lines.append(f"  {axis.upper()}: {min(f):.1f}-{max(f):.1f} Hz")
+            lines.append(f"  {axis.upper()}: {m['shaper_types'][axis]} "
+                         f"{min(f):.1f}-{max(f):.1f} Hz")
         input_shaper = self.printer.lookup_object('input_shaper', None)
         if input_shaper is not None:
             off = [s.axis.upper() for s in input_shaper.get_shapers()[:2]

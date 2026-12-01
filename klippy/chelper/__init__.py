@@ -165,6 +165,9 @@ defs_kin_extruder = """
 defs_kin_shaper = """
     int input_shaper_set_shaper_params(struct stepper_kinematics *sk, char axis
         , int n, double a[], double t[]);
+    int input_shaper_set_shaper_map(struct stepper_kinematics *sk, char axis
+        , int nx, int ny, double x0, double dx, double y0, double dy
+        , double band_x, double band_y, int n, double a[], double t[]);
     int input_shaper_set_sk(struct stepper_kinematics *sk
         , struct stepper_kinematics *orig_sk);
     void input_shaper_update_sk(struct stepper_kinematics *sk);
